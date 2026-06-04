@@ -1,0 +1,39 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Android Studio / local SDK
+.idea/
+*.iml
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# APK / outputs
+*.apk
+*.aab
+
+# Python / model export environments and caches
+.venv/
+.venv-export/
+__pycache__/
+*.pyc
+*.cache
+
+# Downloaded datasets and temporary archives
+datasets/
+*.zip
+
+# Model export intermediates and calibration artifacts
+*_saved_model/
+*.onnx
+*.npy
+calibration_*_data_*.npy
+
+# TFLite policy: ignore generated TFLite globally, but keep the Android runtime model in assets
+*.tflite
+!app/src/main/assets/cn_meow_yolov8.tflite
+
+# Keep trained source model tracked only when intentionally added
