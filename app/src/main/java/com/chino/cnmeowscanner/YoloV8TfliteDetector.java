@@ -177,12 +177,24 @@ public class YoloV8TfliteDetector implements AutoCloseable {
         float overlayScaleY = overlayHeight / (float) imageHeight;
         float maxScore = 0f;
         int maxClass = -1;
+        int scorePassedCount = 0;
+        int invalidBoxCount = 0;
+        int normalizedBoxCount = 0;
 
         for (int i = 0; i < candidateCount; i++) {
             float cx = getValue(values, channelsFirst, i, 0);
             float cy = getValue(values, channelsFirst, i, 1);
             float w = getValue(values, channelsFirst, i, 2);
             float h = getValue(values, channelsFirst, i, 3);
+
+            boolean normalizedBox = cx <= 2f && cy <= 2f && w <= 2f && h <= 2f;
+            if (normalizedBox) {
+                normalizedBoxCount++;
+                cx *= inputWidth;
+                w *= inputWidth;
+                cy *= inputHeight;
+                h *= inputHeight;
+            }
 
             int classStart = 4;
             float objectness = 1f;
@@ -209,6 +221,7 @@ public class YoloV8TfliteDetector implements AutoCloseable {
             if (bestClass < 0 || bestScore < CONFIDENCE_THRESHOLD) {
                 continue;
             }
+            scorePassedCount++;
 
             float left = (cx - w / 2f - padX) / scale;
             float top = (cy - h / 2f - padY) / scale;
@@ -221,6 +234,7 @@ public class YoloV8TfliteDetector implements AutoCloseable {
             bottom = clamp(bottom, 0f, imageHeight) * overlayScaleY;
 
             if (right <= left || bottom <= top) {
+                invalidBoxCount++;
                 continue;
             }
             candidates.add(
@@ -230,12 +244,15 @@ public class YoloV8TfliteDetector implements AutoCloseable {
         List<Detection> result = nms(candidates);
         String maxLabel = maxClass >= 0 && maxClass < labels.size() ? labels.get(maxClass) : "none";
         lastDebugInfo = String.format(Locale.CHINA,
-                "src=%dx%d input=%dx%d cand=%d preNms=%d det=%d max=%s %.3f type=%s/%s",
+                "src=%dx%d input=%dx%d cand=%d pass=%d norm=%d invalid=%d preNms=%d det=%d max=%s %.3f type=%s/%s",
                 imageWidth,
                 imageHeight,
                 inputWidth,
                 inputHeight,
                 candidateCount,
+                scorePassedCount,
+                normalizedBoxCount,
+                invalidBoxCount,
                 candidates.size(),
                 result.size(),
                 maxLabel,
