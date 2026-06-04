@@ -22,19 +22,7 @@ public final class ImageUtils {
             throw new IllegalArgumentException("Only YUV_420_888 ImageProxy is supported.");
         }
 
-        ByteBuffer yBuffer = imageProxy.getPlanes()[0].getBuffer();
-        ByteBuffer uBuffer = imageProxy.getPlanes()[1].getBuffer();
-        ByteBuffer vBuffer = imageProxy.getPlanes()[2].getBuffer();
-
-        int ySize = yBuffer.remaining();
-        int uSize = uBuffer.remaining();
-        int vSize = vBuffer.remaining();
-
-        byte[] nv21 = new byte[ySize + uSize + vSize];
-        yBuffer.get(nv21, 0, ySize);
-        vBuffer.get(nv21, ySize, vSize);
-        uBuffer.get(nv21, ySize + vSize, uSize);
-
+        byte[] nv21 = yuv420888ToNv21(imageProxy);
         YuvImage yuvImage = new YuvImage(
                 nv21,
                 ImageFormat.NV21,
@@ -52,7 +40,73 @@ public final class ImageUtils {
         }
         Matrix matrix = new Matrix();
         matrix.postRotate(rotationDegrees);
-        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
+        Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
+        if (rotated != bitmap) {
+            bitmap.recycle();
+        }
+        return rotated;
+    }
+
+    private static byte[] yuv420888ToNv21(@NonNull ImageProxy imageProxy) {
+        int width = imageProxy.getWidth();
+        int height = imageProxy.getHeight();
+        int ySize = width * height;
+        int uvSize = width * height / 2;
+        byte[] nv21 = new byte[ySize + uvSize];
+
+        ImageProxy.PlaneProxy yPlane = imageProxy.getPlanes()[0];
+        ImageProxy.PlaneProxy uPlane = imageProxy.getPlanes()[1];
+        ImageProxy.PlaneProxy vPlane = imageProxy.getPlanes()[2];
+
+        copyYPlane(yPlane.getBuffer(), nv21, width, height, yPlane.getRowStride());
+        copyUvPlanes(
+                uPlane.getBuffer(),
+                vPlane.getBuffer(),
+                nv21,
+                width,
+                height,
+                uPlane.getRowStride(),
+                uPlane.getPixelStride(),
+                vPlane.getRowStride(),
+                vPlane.getPixelStride());
+        return nv21;
+    }
+
+    private static void copyYPlane(ByteBuffer yBuffer, byte[] output, int width, int height, int rowStride) {
+        ByteBuffer buffer = yBuffer.duplicate();
+        int outputOffset = 0;
+        for (int row = 0; row < height; row++) {
+            int inputOffset = row * rowStride;
+            buffer.position(inputOffset);
+            buffer.get(output, outputOffset, width);
+            outputOffset += width;
+        }
+    }
+
+    private static void copyUvPlanes(
+            ByteBuffer uBuffer,
+            ByteBuffer vBuffer,
+            byte[] output,
+            int width,
+            int height,
+            int uRowStride,
+            int uPixelStride,
+            int vRowStride,
+            int vPixelStride) {
+        ByteBuffer u = uBuffer.duplicate();
+        ByteBuffer v = vBuffer.duplicate();
+        int chromaHeight = height / 2;
+        int chromaWidth = width / 2;
+        int outputOffset = width * height;
+
+        for (int row = 0; row < chromaHeight; row++) {
+            for (int col = 0; col < chromaWidth; col++) {
+                int uIndex = row * uRowStride + col * uPixelStride;
+                int vIndex = row * vRowStride + col * vPixelStride;
+                output[outputOffset++] = v.get(vIndex);
+                output[outputOffset++] = u.get(uIndex);
+            }
+        }
     }
 
     public static Bitmap letterbox(Bitmap source, int targetWidth, int targetHeight) {

@@ -128,8 +128,10 @@ public class MainActivity extends AppCompatActivity {
 
             runOnUiThread(() -> {
                 overlayView.setDetections(detections);
+                String debugInfo = detector == null ? "" : detector.getLastDebugInfo();
                 statusText.setText(
-                        String.format(Locale.CHINA, "检测到 %d 个目标 | 推理 %d ms", detections.size(), lastInferenceTimeMs));
+                        String.format(Locale.CHINA, "检测到 %d 个目标 | 推理 %d ms\n%s", detections.size(), lastInferenceTimeMs,
+                                debugInfo));
             });
         } catch (Exception error) {
             runOnUiThread(() -> {

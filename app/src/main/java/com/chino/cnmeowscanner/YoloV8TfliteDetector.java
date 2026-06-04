@@ -23,11 +23,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class YoloV8TfliteDetector implements AutoCloseable {
     private static final String TAG = "YoloV8Detector";
-    private static final float CONFIDENCE_THRESHOLD = 0.35f;
+    private static final float CONFIDENCE_THRESHOLD = 0.20f;
     private static final float IOU_THRESHOLD = 0.45f;
     private static final int MAX_DETECTIONS = 20;
 
@@ -37,8 +38,10 @@ public class YoloV8TfliteDetector implements AutoCloseable {
     private final int inputHeight;
     private final int inputChannels;
     private final DataType inputType;
+    private final Tensor.QuantizationParams inputQuantizationParams;
     private final int[] outputShape;
     private final DataType outputType;
+    private String lastDebugInfo = "等待推理...";
 
     public YoloV8TfliteDetector(Context context, String modelAssetName, String labelsAssetName) throws IOException {
         Interpreter.Options options = new Interpreter.Options();
@@ -49,6 +52,7 @@ public class YoloV8TfliteDetector implements AutoCloseable {
         Tensor inputTensor = interpreter.getInputTensor(0);
         int[] inputShape = inputTensor.shape();
         this.inputType = inputTensor.dataType();
+        this.inputQuantizationParams = inputTensor.quantizationParams();
         if (inputShape.length != 4) {
             throw new IllegalStateException("Unexpected input tensor shape: " + shapeToString(inputShape));
         }
@@ -60,9 +64,10 @@ public class YoloV8TfliteDetector implements AutoCloseable {
         this.outputShape = outputTensor.shape();
         this.outputType = outputTensor.dataType();
 
-        Log.i(TAG, "Model loaded. input=" + shapeToString(inputShape) + " " + inputType
+        lastDebugInfo = "input=" + shapeToString(inputShape) + " " + inputType
                 + ", output=" + shapeToString(outputShape) + " " + outputType
-                + ", labels=" + labels.size());
+                + ", labels=" + labels.size();
+        Log.i(TAG, "Model loaded. " + lastDebugInfo);
     }
 
     public List<Detection> detect(Bitmap cameraBitmap, int overlayWidth, int overlayHeight) {
@@ -80,6 +85,10 @@ public class YoloV8TfliteDetector implements AutoCloseable {
         return parseOutput(output, cameraBitmap.getWidth(), cameraBitmap.getHeight(), overlayWidth, overlayHeight);
     }
 
+    public String getLastDebugInfo() {
+        return lastDebugInfo;
+    }
+
     private ByteBuffer bitmapToInputBuffer(Bitmap bitmap) {
         int bytesPerChannel = inputType == DataType.UINT8 || inputType == DataType.INT8 ? 1 : 4;
         ByteBuffer buffer = ByteBuffer.allocateDirect(inputWidth * inputHeight * inputChannels * bytesPerChannel);
@@ -87,6 +96,12 @@ public class YoloV8TfliteDetector implements AutoCloseable {
 
         int[] pixels = new int[inputWidth * inputHeight];
         bitmap.getPixels(pixels, 0, inputWidth, 0, 0, inputWidth, inputHeight);
+
+        float inputScale = inputQuantizationParams.getScale();
+        int inputZeroPoint = inputQuantizationParams.getZeroPoint();
+        if (inputScale == 0f) {
+            inputScale = 1f / 255f;
+        }
 
         for (int pixel : pixels) {
             int r = (pixel >> 16) & 0xFF;
@@ -97,19 +112,27 @@ public class YoloV8TfliteDetector implements AutoCloseable {
                 buffer.putFloat(g / 255f);
                 buffer.putFloat(b / 255f);
             } else if (inputType == DataType.UINT8) {
-                buffer.put((byte) r);
-                buffer.put((byte) g);
-                buffer.put((byte) b);
+                buffer.put((byte) quantizeUnsigned(r / 255f, inputScale, inputZeroPoint));
+                buffer.put((byte) quantizeUnsigned(g / 255f, inputScale, inputZeroPoint));
+                buffer.put((byte) quantizeUnsigned(b / 255f, inputScale, inputZeroPoint));
             } else if (inputType == DataType.INT8) {
-                buffer.put((byte) (r - 128));
-                buffer.put((byte) (g - 128));
-                buffer.put((byte) (b - 128));
+                buffer.put((byte) quantizeSigned(r / 255f, inputScale, inputZeroPoint));
+                buffer.put((byte) quantizeSigned(g / 255f, inputScale, inputZeroPoint));
+                buffer.put((byte) quantizeSigned(b / 255f, inputScale, inputZeroPoint));
             } else {
                 throw new IllegalStateException("Unsupported input type: " + inputType);
             }
         }
         buffer.rewind();
         return buffer;
+    }
+
+    private int quantizeUnsigned(float value, float scale, int zeroPoint) {
+        return Math.max(0, Math.min(255, Math.round(value / scale) + zeroPoint));
+    }
+
+    private int quantizeSigned(float value, float scale, int zeroPoint) {
+        return Math.max(-128, Math.min(127, Math.round(value / scale) + zeroPoint));
     }
 
     private Object createOutputBuffer() {
@@ -152,6 +175,8 @@ public class YoloV8TfliteDetector implements AutoCloseable {
         float padY = (inputHeight - imageHeight * scale) / 2f;
         float overlayScaleX = overlayWidth / (float) imageWidth;
         float overlayScaleY = overlayHeight / (float) imageHeight;
+        float maxScore = 0f;
+        int maxClass = -1;
 
         for (int i = 0; i < candidateCount; i++) {
             float cx = getValue(values, channelsFirst, i, 0);
@@ -176,6 +201,11 @@ public class YoloV8TfliteDetector implements AutoCloseable {
                 }
             }
 
+            if (bestScore > maxScore) {
+                maxScore = bestScore;
+                maxClass = bestClass;
+            }
+
             if (bestClass < 0 || bestScore < CONFIDENCE_THRESHOLD) {
                 continue;
             }
@@ -197,7 +227,23 @@ public class YoloV8TfliteDetector implements AutoCloseable {
                     new Detection(new RectF(left, top, right, bottom), labels.get(bestClass), bestScore, bestClass));
         }
 
-        return nms(candidates);
+        List<Detection> result = nms(candidates);
+        String maxLabel = maxClass >= 0 && maxClass < labels.size() ? labels.get(maxClass) : "none";
+        lastDebugInfo = String.format(Locale.CHINA,
+                "src=%dx%d input=%dx%d cand=%d preNms=%d det=%d max=%s %.3f type=%s/%s",
+                imageWidth,
+                imageHeight,
+                inputWidth,
+                inputHeight,
+                candidateCount,
+                candidates.size(),
+                result.size(),
+                maxLabel,
+                maxScore,
+                inputType,
+                outputType);
+        Log.d(TAG, lastDebugInfo);
+        return result;
     }
 
     private float[][] outputToFloatMatrix(Object output) {
