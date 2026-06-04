@@ -21,6 +21,13 @@
 5. `detect(...)` 完成图像 letterbox、输入张量构造、`interpreter.runForMultipleInputsOutputs(...)`、输出解析、NMS。
 6. 检测结果交给 Overlay 绘制框、中文标签和置信度。
 
+关键代码位置：
+
+- 模型文件常量与检测器初始化：[MainActivity.java](../app/src/main/java/com/chino/cnmeowscanner/MainActivity.java)
+- 相机帧进入推理：[MainActivity.java](../app/src/main/java/com/chino/cnmeowscanner/MainActivity.java)
+- TFLite Interpreter 加载模型与执行推理：[YoloV8TfliteDetector.java](../app/src/main/java/com/chino/cnmeowscanner/YoloV8TfliteDetector.java)
+- 检测框绘制：[DetectionOverlayView.java](../app/src/main/java/com/chino/cnmeowscanner/DetectionOverlayView.java)
+
 ## APK 内置模型检查
 
 已检查生成的 APK：
@@ -75,6 +82,16 @@ image 7/116: 1 lihua_cat
 image 8/116: 1 calico_cat
 ```
 
+对应中文类别映射：
+
+```text
+calico_cat  -> 三花猫
+lihua_cat   -> 狸花猫
+orange_cat  -> 橘猫
+sparrow_cat -> 麻雀猫
+white_cat   -> 白猫
+```
+
 ## 验证集指标
 
 验证命令：
@@ -115,6 +132,34 @@ preprocess 0.4ms, inference 40.5ms, postprocess 0.6ms per image
 ```text
 runs/detect/runs/verify_tflite/train_sample_predict
 ```
+
+部分样例输出：
+
+```text
+image 1/20: 1 calico_cat, 1 orange_cat, 1 white_cat
+image 5/20: 1 sparrow_cat, 1 white_cat
+image 9/20: 1 sparrow_cat, 1 white_cat
+image 13/20: 1 calico_cat, 2 orange_cats, 1 sparrow_cat
+image 17/20: 1 white_cat
+```
+
+训练集样例推理速度：
+
+```text
+preprocess 2.2ms, inference 41.5ms, postprocess 0.7ms per image
+```
+
+## 输出文件说明
+
+本地生成了可视化检测结果与 YOLO txt 标签：
+
+```text
+runs/detect/runs/verify_tflite/valid_predict
+runs/detect/runs/verify_tflite/valid_val
+runs/detect/runs/verify_tflite/train_sample_predict
+```
+
+这些 `runs` 输出是本地验证产物，不提交到 Git。
 
 ## 说明
 
