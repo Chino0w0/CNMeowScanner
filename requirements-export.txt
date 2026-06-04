@@ -1,0 +1,6 @@
+ultralytics==8.4.47
+tensorflow==2.19.0
+onnx
+onnxslim
+onnxruntime
+roboflow
