@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">中华本土猫识别</string>
+    <string name="app_name">MeowScanner</string>
     <string name="camera_permission_required">需要相机权限才能实时识别猫咪</string>
     <string name="model_missing">请将导出的 TFLite 模型放入 assets 并命名为 cn_meow_yolov8.tflite</string>
 </resources>
