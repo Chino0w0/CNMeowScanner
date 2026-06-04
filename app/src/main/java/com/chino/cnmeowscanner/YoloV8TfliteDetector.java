@@ -28,7 +28,7 @@ import java.util.Map;
 
 public class YoloV8TfliteDetector implements AutoCloseable {
     private static final String TAG = "YoloV8Detector";
-    private static final float CONFIDENCE_THRESHOLD = 0.20f;
+    public static final float DEFAULT_CONFIDENCE_THRESHOLD = 0.20f;
     private static final float IOU_THRESHOLD = 0.45f;
     private static final int MAX_DETECTIONS = 20;
 
@@ -41,6 +41,7 @@ public class YoloV8TfliteDetector implements AutoCloseable {
     private final Tensor.QuantizationParams inputQuantizationParams;
     private final int[] outputShape;
     private final DataType outputType;
+    private volatile float confidenceThreshold = DEFAULT_CONFIDENCE_THRESHOLD;
     private String lastDebugInfo = "等待推理...";
 
     public YoloV8TfliteDetector(Context context, String modelAssetName, String labelsAssetName) throws IOException {
@@ -87,6 +88,14 @@ public class YoloV8TfliteDetector implements AutoCloseable {
 
     public String getLastDebugInfo() {
         return lastDebugInfo;
+    }
+
+    public float getConfidenceThreshold() {
+        return confidenceThreshold;
+    }
+
+    public void setConfidenceThreshold(float confidenceThreshold) {
+        this.confidenceThreshold = clamp(confidenceThreshold, 0.01f, 0.95f);
     }
 
     private ByteBuffer bitmapToInputBuffer(Bitmap bitmap) {
@@ -218,7 +227,7 @@ public class YoloV8TfliteDetector implements AutoCloseable {
                 maxClass = bestClass;
             }
 
-            if (bestClass < 0 || bestScore < CONFIDENCE_THRESHOLD) {
+            if (bestClass < 0 || bestScore < confidenceThreshold) {
                 continue;
             }
             scorePassedCount++;
@@ -244,7 +253,8 @@ public class YoloV8TfliteDetector implements AutoCloseable {
         List<Detection> result = nms(candidates);
         String maxLabel = maxClass >= 0 && maxClass < labels.size() ? labels.get(maxClass) : "none";
         lastDebugInfo = String.format(Locale.CHINA,
-                "src=%dx%d input=%dx%d cand=%d pass=%d norm=%d invalid=%d preNms=%d det=%d max=%s %.3f type=%s/%s",
+                "conf=%.2f src=%dx%d input=%dx%d cand=%d pass=%d norm=%d invalid=%d preNms=%d det=%d max=%s %.3f type=%s/%s",
+                confidenceThreshold,
                 imageWidth,
                 imageHeight,
                 inputWidth,
